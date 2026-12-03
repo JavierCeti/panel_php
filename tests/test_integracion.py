@@ -258,7 +258,9 @@ class PanelTests(unittest.TestCase):
     def test_6_public_page_without_apk(self):
         status, _, html = request(self.BASE, urllib.request.build_opener(), "/")
         self.assertEqual(status, 200)
-        self.assertIn("La descarga estará disponible pronto", html)
+        self.assertIn("Comparte el camino", html)
+        self.assertIn("Muy pronto en Android", html)  # sin APK no hay enlace de descarga
+        self.assertNotIn('href="apk/', html)
 
     def test_7_admin_requires_login_and_shows_data(self):
         jar = http.cookiejar.CookieJar()
