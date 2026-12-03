@@ -19,6 +19,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 ?><!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>CURides · Acceso</title>
+<link rel="icon" type="image/png" href="../assets/favicon.png">
 <link rel="stylesheet" href="../estilo.css"></head>
 <body class="centro">
 <form method="post" class="tarjeta login">

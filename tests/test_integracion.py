@@ -222,22 +222,56 @@ class PanelTests(unittest.TestCase):
         for event, data in [
             ("user.registered", {"user_id": "u1", "role": "DRIVER"}),
             ("profile.created", {"user_id": "u1", "full_name": "Ana López", "major": "Computación", "is_driver": True}),
+            ("user.registered", {"user_id": "u2", "role": "PASSENGER"}),
+            ("profile.created", {"user_id": "u2", "full_name": "Beto Ruiz", "major": "Física", "is_driver": False}),
             ("ride.created", {"id": "r1", "driver_id": "u1", "origin_name": "CUCEI", "destination_name": "Tonalá Centro",
-                              "departure_time": "2026-12-03T14:00:00+00:00", "available_seats": 1, "recurring": "NONE"}),
-            ("request.created", {"request_id": "q1", "ride_id": "r1", "status": "PENDING"}),
-            ("match.created", {"match_id": "m1", "request_id": "q1", "ride_id": "r1", "available_seats": 0}),
-            ("report.created", {"report_id": "p1", "match_id": "m1", "category": "CONDUCTA", "description": "Llegó tarde <b>"}),
+                              "origin_lat": 20.657, "origin_lon": -103.325, "destination_lat": 20.624, "destination_lon": -103.244,
+                              "departure_time": "2099-12-03T14:00:00+00:00", "available_seats": 1, "recurring": "NONE",
+                              "is_active": True}),
+            ("request.created", {"request_id": "q1", "ride_id": "r1", "passenger_id": "u2", "status": "PENDING"}),
+            ("match.created", {"match_id": "m1", "request_id": "q1", "ride_id": "r1", "driver_id": "u1",
+                               "passenger_id": "u2", "status": "ACTIVE", "available_seats": 0}),
+            ("report.created", {"report_id": "p1", "match_id": "m1", "reporter_id": "u2", "reported_user_id": "u1",
+                                "category": "BEHAVIOR", "description": "Llegó tarde <b>"}),
             ("match.completed", {"match_id": "m1"}),
-            ("review.created", {"review_id": "v1", "match_id": "m1", "score": 4}),
+            ("review.created", {"review_id": "v1", "match_id": "m1", "reviewer_id": "u2", "reviewee_id": "u1",
+                                "score": 4, "comment": "Puntual"}),
         ]:
             status, _ = self.send(event, data)
             self.assertEqual(status, 201, event)
 
         ride = self.query("SELECT * FROM rides WHERE ride_id='r1'")[0]
-        self.assertEqual((ride["status"], ride["requests"], ride["matches"], ride["available_seats"]), ("LLENO", 1, 1, 0))
-        self.assertEqual(self.query("SELECT status FROM matches WHERE match_id='m1'")[0]["status"], "COMPLETADO")
+        self.assertEqual((ride["status"], ride["available_seats"]), ("LLENO", 0))
+        self.assertAlmostEqual(float(ride["origin_lat"]), 20.657)
+        self.assertEqual(self.query("SELECT status FROM requests WHERE request_id='q1'")[0]["status"], "ACCEPTED")
+        match = self.query("SELECT * FROM matches WHERE match_id='m1'")[0]
+        self.assertEqual((match["status"], match["driver_id"], match["passenger_id"]), ("COMPLETADO", "u1", "u2"))
         self.assertEqual(self.query("SELECT full_name FROM users WHERE user_id='u1'")[0]["full_name"], "Ana López")
-        self.assertEqual(self.query("SELECT category FROM reports")[0]["category"], "CONDUCTA")
+        report = self.query("SELECT * FROM reports")[0]
+        self.assertEqual((report["category"], report["reported_user_id"], report["status"]), ("BEHAVIOR", "u1", "ABIERTO"))
+        self.assertEqual(self.query("SELECT comment FROM reviews WHERE review_id='v1'")[0]["comment"], "Puntual")
+
+    def test_3b_sync_keeps_original_dates_and_state(self):
+        for event, data in [
+            ("sync.user", {"user_id": "s1", "role": "DRIVER", "at": "2026-11-20T18:30:00"}),
+            ("sync.profile", {"user_id": "s1", "full_name": "Carla Sync", "major": "Química", "is_driver": True}),
+            ("sync.ride", {"id": "sr1", "driver_id": "s1", "origin_name": "CUCS", "destination_name": "Zapopan",
+                           "departure_time": "2026-11-21T13:00:00+00:00", "available_seats": 2, "recurring": "NONE",
+                           "is_active": False, "at": "2026-11-20T19:00:00"}),
+            ("sync.request", {"request_id": "sq1", "ride_id": "sr1", "passenger_id": "u2", "status": "REJECTED",
+                              "at": "2026-11-20T20:00:00"}),
+        ]:
+            status, _ = self.send(event, data)
+            self.assertEqual(status, 201, event)
+        # 18:30 UTC = 12:30 en Ciudad de México.
+        user = self.query("SELECT * FROM users WHERE user_id='s1'")[0]
+        self.assertEqual((user["registered_at"], user["full_name"], user["is_driver"]), ("2026-11-20 12:30:00", "Carla Sync", 1))
+        ride = self.query("SELECT status, created_at FROM rides WHERE ride_id='sr1'")[0]
+        self.assertEqual((ride["status"], ride["created_at"]), ("CANCELADO", "2026-11-20 13:00:00"))
+        self.assertEqual(self.query("SELECT status FROM requests WHERE request_id='sq1'")[0]["status"], "REJECTED")
+        # Repetir la sincronización no duplica nada.
+        self.send("sync.ride", {"id": "sr1", "driver_id": "s1", "is_active": False, "available_seats": 2})
+        self.assertEqual(len(self.query("SELECT * FROM rides WHERE ride_id='sr1'")), 1)
 
     def test_4_duplicate_delivery_is_stored_once(self):
         status1, body = self.send("ride.created", {"id": "r2", "origin_name": "CUCS"}, delivery_id="dup-1")
@@ -284,9 +318,51 @@ class PanelTests(unittest.TestCase):
         status, _, html = request(self.BASE, opener, "/admin/index.php")
         self.assertEqual(status, 200)
         self.assertIn("Viajes activos", html)
+        self.assertIn("Mapa de viajes activos", html)
+        self.assertIn('id="mapa-datos"', html)
+        self.assertIn("Tonalá Centro", html)
+        self.assertIn("Ana López con Beto Ruiz", html)  # actividad con nombres, no con ids
+
+        _, _, html = request(self.BASE, opener, "/admin/index.php?v=viajes&f=LLENO")
         self.assertIn("CUCEI", html)
+        self.assertIn("Beto Ruiz", html)  # pasajeros del viaje
+        _, _, html = request(self.BASE, opener, "/admin/index.php?v=viajes&f=CANCELADO")
+        self.assertNotIn("Tonalá Centro</td>", html)
+
+        _, _, html = request(self.BASE, opener, "/admin/index.php?v=usuarios&f=conductores")
+        self.assertIn("Ana López", html)
+        self.assertNotIn("Beto Ruiz", html)
+        self.assertIn("Pasajeros llevados", html)
+        _, _, html = request(self.BASE, opener, "/admin/index.php?v=usuarios&f=pasajeros")
+        self.assertIn("Beto Ruiz", html)
+        self.assertNotIn("Ana López", html)
+
+        _, _, html = request(self.BASE, opener, "/admin/index.php?v=reportes")
         self.assertIn("Llegó tarde &lt;b&gt;", html)
         self.assertNotIn("Llegó tarde <b>", html)
+        self.assertIn("Puntual", html)
+        csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', html).group(1)
+
+        # Resolver un reporte exige el token CSRF.
+        data = urllib.parse.urlencode({"id": "p1", "estado": "RESUELTO"}).encode()
+        status, _, _ = request(self.BASE, opener, "/admin/reporte.php", data)
+        self.assertEqual(status, 400)
+        data = urllib.parse.urlencode({"csrf": csrf, "id": "p1", "estado": "RESUELTO"}).encode()
+        status, headers, _ = request(self.BASE, opener, "/admin/reporte.php", data)
+        self.assertEqual((status, headers.get("Location")), (303, "index.php?v=reportes"))
+        self.assertEqual(self.query("SELECT status FROM reports WHERE report_id='p1'")[0]["status"], "RESUELTO")
+        # Una nueva sincronización no reabre el reporte.
+        self.send("sync.report", {"report_id": "p1", "match_id": "m1", "category": "BEHAVIOR", "status": "OPEN"})
+        self.assertEqual(self.query("SELECT status FROM reports WHERE report_id='p1'")[0]["status"], "RESUELTO")
+
+        for view in ("resumen", "viajes", "usuarios", "matches", "reportes", "actividad"):
+            status, _, html = request(self.BASE, opener, f"/admin/index.php?v={view}")
+            self.assertEqual(status, 200, view)
+            self.assertNotIn("Warning", html, view)
+            self.assertNotIn("Deprecated", html, view)
+
+        status, _, _ = request(self.BASE, opener, "/admin/_eventos.php")
+        self.assertEqual(status, 404)
 
     def test_8_login_without_csrf_is_rejected(self):
         data = urllib.parse.urlencode({"user": "admin", "password": PASSWORD}).encode()

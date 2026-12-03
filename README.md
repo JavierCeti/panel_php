@@ -4,8 +4,15 @@ Panel en **PHP puro** (sin framework ni Composer) para Hostinger:
 
 - `index.php`: página pública para descargar el APK.
 - `webhook.php`: recibe los eventos firmados del backend de CURides.
-- `admin/`: panel con contraseña (viajes, matches, reportes, reseñas y
-  actividad reciente; se actualiza cada minuto).
+- `admin/`: panel con contraseña, por secciones:
+  - **Resumen**: cifras, actividad de 14 días, mapa de viajes activos,
+    próximas salidas, rutas más publicadas y actividad reciente.
+  - **Viajes**: filtros (activos, llenos, ya salieron, cancelados), mapa con
+    las rutas por calle, conductor, solicitudes y pasajeros de cada viaje.
+  - **Usuarios**: vista de conductores (viajes publicados, pasajeros llevados)
+    y de pasajeros (solicitudes, viajes hechos), con calificación y reportes.
+  - **Matches**, **Reportes y reseñas** (marcar reportes como resueltos) y
+    **Actividad** (bitácora con nombres).
 
 Requisitos: **PHP 7.4 o superior** y **MySQL/MariaDB**. Probado en PHP 7.4 y
 8.3, con MariaDB 10.11, y con Apache aplicando el `.htaccess`.
@@ -53,6 +60,13 @@ La raíz de este repositorio es la raíz del sitio: Hostinger lo clona dentro de
    ADMIN_WEBHOOK_SECRET=el mismo webhook_secret del paso 2
    ```
    y reinicia la API. Desde ese momento la actividad aparece en el panel.
+8. **Datos anteriores.** El panel solo recibe lo que pasa después de conectar
+   el webhook. Para mandarle lo que ya existía (usuarios, viajes, matches…),
+   en el servidor corre una vez:
+   ```
+   docker compose exec api python -m core.panel_sync
+   ```
+   Se puede repetir sin duplicar nada: el panel actualiza cada registro.
 
 > Si no usas Git, también puedes subir los archivos por FTP a `public_html`.
 > La configuración puede ir en `app/config.php` (protegido por
@@ -80,9 +94,18 @@ La raíz de este repositorio es la raíz del sitio: Hostinger lo clona dentro de
 {"id": "<uuid>", "event": "ride.created", "occurred_at": 1764000000, "data": {...}}
 ```
 
-Eventos: `user.registered`, `profile.created`, `user.deleted`,
-`ride.created`, `ride.deactivated`, `request.created`, `request.rejected`,
-`match.created`, `match.completed`, `review.created`, `report.created`.
+Eventos: `user.registered`, `profile.created`, `profile.updated`,
+`user.deleted`, `ride.created`, `ride.deactivated`, `request.created`,
+`request.rejected`, `match.created`, `match.completed`, `review.created`,
+`report.created`.
+
+Sincronización: `sync.user`, `sync.profile`, `sync.ride`, `sync.request`,
+`sync.match`, `sync.review` y `sync.report` traen el estado completo de cada
+registro y su fecha original en `data.at` (UTC). No aparecen en la actividad.
+
+El mapa usa Leaflet (unpkg, con SRI), mosaicos de OpenStreetMap y rutas de
+OSRM desde el navegador del administrador; la página fija una política CSP
+que solo permite esos orígenes.
 
 Respuestas: `201` guardado, `200` duplicado, `400` formato o antigüedad,
 `401` firma, `405` método, `413` cuerpo grande, `500` error al guardar.

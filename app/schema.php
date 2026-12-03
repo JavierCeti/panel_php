@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Crea las tablas si no existen. Funciona en MySQL/MariaDB y SQLite. */
+/** Crea las tablas si no existen y agrega columnas nuevas. MySQL/MariaDB y SQLite. */
 function ensure_schema(PDO $pdo): void
 {
     $sqlite = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
@@ -41,6 +41,13 @@ function ensure_schema(PDO $pdo): void
             created_at VARCHAR(19) NULL,
             updated_at VARCHAR(19) NULL
         )$engine",
+        "CREATE TABLE IF NOT EXISTS requests (
+            request_id VARCHAR(36) PRIMARY KEY,
+            ride_id VARCHAR(36) NULL,
+            passenger_id VARCHAR(36) NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+            created_at VARCHAR(19) NULL
+        )$engine",
         "CREATE TABLE IF NOT EXISTS matches (
             match_id VARCHAR(36) PRIMARY KEY,
             ride_id VARCHAR(36) NULL,
@@ -67,4 +74,38 @@ function ensure_schema(PDO $pdo): void
     foreach ($tables as $sql) {
         $pdo->exec($sql);
     }
+
+    // Columnas agregadas después de la primera versión: se crean solas en
+    // bases que ya existían.
+    $columns = [
+        'rides' => [
+            'origin_lat' => 'DOUBLE NULL', 'origin_lon' => 'DOUBLE NULL',
+            'destination_lat' => 'DOUBLE NULL', 'destination_lon' => 'DOUBLE NULL',
+        ],
+        'matches' => ['driver_id' => 'VARCHAR(36) NULL', 'passenger_id' => 'VARCHAR(36) NULL'],
+        'reviews' => [
+            'reviewer_id' => 'VARCHAR(36) NULL', 'reviewee_id' => 'VARCHAR(36) NULL', 'comment' => 'TEXT NULL',
+        ],
+        'reports' => [
+            'reporter_id' => 'VARCHAR(36) NULL', 'reported_user_id' => 'VARCHAR(36) NULL',
+            'resolved_at' => 'VARCHAR(19) NULL',
+        ],
+    ];
+    foreach ($columns as $table => $defs) {
+        $existing = table_columns($pdo, $table, $sqlite);
+        foreach ($defs as $column => $type) {
+            if (!in_array($column, $existing, true)) {
+                $pdo->exec("ALTER TABLE $table ADD COLUMN $column $type");
+            }
+        }
+    }
+}
+
+/** @return string[] */
+function table_columns(PDO $pdo, string $table, bool $sqlite): array
+{
+    if ($sqlite) {
+        return array_column($pdo->query("PRAGMA table_info($table)")->fetchAll(PDO::FETCH_ASSOC), 'name');
+    }
+    return $pdo->query("SHOW COLUMNS FROM $table")->fetchAll(PDO::FETCH_COLUMN);
 }
