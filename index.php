@@ -5,7 +5,7 @@ require __DIR__ . '/app/bootstrap.php';
 $apk = config()['apk'] ?? [];
 $file = basename((string) ($apk['file'] ?? ''));
 $available = $file !== '' && is_file(__DIR__ . '/apk/' . $file);
-$sizeMb = $available ? round(filesize(__DIR__ . '/apk/' . $file) / 1048576, 1) : null;
+$sizeMb = $available ? round(filesize(__DIR__ . '/apk/' . $file) / 1000000, 1) : null;
 $version = (string) ($apk['version'] ?? '');
 $sha = (string) ($apk['sha256'] ?? '');
 $downloadUrl = $available ? 'apk/' . rawurlencode($file) : null;
