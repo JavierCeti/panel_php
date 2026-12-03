@@ -361,8 +361,19 @@ class PanelTests(unittest.TestCase):
             self.assertNotIn("Warning", html, view)
             self.assertNotIn("Deprecated", html, view)
 
-        status, _, _ = request(self.BASE, opener, "/admin/_eventos.php")
-        self.assertEqual(status, 404)
+        for internal in ("/admin/_eventos.php", "/admin/_ui.php"):
+            status, _, _ = request(self.BASE, opener, internal)
+            self.assertEqual(status, 404, internal)
+
+        # Los viajes recurrentes muestran su siguiente salida, no la original.
+        self.send("ride.created", {"id": "rec1", "driver_id": "u1", "origin_name": "Recurrente", "destination_name": "Diario",
+                                   "departure_time": "2020-01-06T14:00:00+00:00", "available_seats": 2,
+                                   "recurring": "DAILY", "is_active": True})
+        _, _, html = request(self.BASE, opener, "/admin/index.php?v=viajes&f=ACTIVO")
+        self.assertIn("Recurrente", html)
+        self.assertNotIn("06/01", html)
+        # La hoja de estilos lleva versión para que el navegador no use una copia vieja.
+        self.assertRegex(html, r'estilo\.css\?v=\d+')
 
     def test_8_login_without_csrf_is_rejected(self):
         data = urllib.parse.urlencode({"user": "admin", "password": PASSWORD}).encode()

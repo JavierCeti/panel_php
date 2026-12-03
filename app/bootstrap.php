@@ -53,6 +53,13 @@ function e(?string $value): string
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+/** URL de un archivo propio con su versión, para que el navegador no use una copia vieja. */
+function asset(string $path): string
+{
+    $file = dirname(__DIR__) . '/' . $path;
+    return '../' . $path . (is_file($file) ? '?v=' . filemtime($file) : '');
+}
+
 function now_str(): string
 {
     return date('Y-m-d H:i:s');

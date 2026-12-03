@@ -31,6 +31,7 @@ final class PanelData
             $this->users[$u['user_id']] = $u;
         }
         foreach ($all('SELECT * FROM rides ORDER BY departure_time DESC') as $r) {
+            $r['salida'] = $this->nextDeparture($r);
             $r['estado'] = $this->rideState($r);
             $this->rides[$r['ride_id']] = $r;
         }
@@ -47,6 +48,30 @@ final class PanelData
         }
         $this->reviews = $all('SELECT * FROM reviews ORDER BY created_at DESC');
         $this->reports = $all('SELECT * FROM reports ORDER BY created_at DESC');
+    }
+
+    /**
+     * Próxima salida: la fecha publicada o, en los recurrentes que ya
+     * pasaron, la siguiente repetición (diaria, semanal o de lunes a viernes).
+     */
+    private function nextDeparture(array $r): ?int
+    {
+        $t = $r['departure_time'] ? strtotime((string) $r['departure_time']) : false;
+        if ($t === false) {
+            return null;
+        }
+        $recurring = $r['recurring'] ?? 'NONE';
+        if ($recurring === 'NONE' || $recurring === null || $t >= $this->now) {
+            return $t;
+        }
+        $step = $recurring === 'WEEKLY' ? 7 * 86400 : 86400;
+        $t += (int) ceil(($this->now - $t) / $step) * $step;
+        if ($recurring === 'MON_FRI') {
+            while ((int) date('N', $t) >= 6) {
+                $t += 86400;
+            }
+        }
+        return $t;
     }
 
     /** ACTIVO/LLENO pasan a PASADO cuando ya salieron (salvo los recurrentes). */
@@ -175,7 +200,7 @@ final class PanelData
     public function upcoming(int $limit = 6): array
     {
         $rows = array_filter($this->rides, fn ($r) => in_array($r['estado'], ['ACTIVO', 'LLENO'], true));
-        usort($rows, fn ($a, $b) => strcmp((string) $a['departure_time'], (string) $b['departure_time']));
+        usort($rows, fn ($a, $b) => (int) $a['salida'] <=> (int) $b['salida']);
         return array_slice($rows, 0, $limit);
     }
 
@@ -193,7 +218,7 @@ final class PanelData
                 'origin' => (string) $r['origin_name'],
                 'destination' => (string) $r['destination_name'],
                 'driver' => $this->name($r['driver_id']),
-                'when' => fecha_salida($r['departure_time']),
+                'when' => fecha_salida($r['salida']),
                 'seats' => (int) $r['available_seats'],
                 'state' => $r['estado'],
             ];
@@ -258,9 +283,10 @@ function categoria(?string $code): string
     return $labels[(string) $code] ?? (string) $code;
 }
 
+/** @param int|string|null $value marca de tiempo o fecha ISO */
 function fecha_salida($value): string
 {
-    $t = $value ? strtotime((string) $value) : false;
+    $t = is_int($value) ? $value : ($value ? strtotime((string) $value) : false);
     if ($t === false) {
         return '';
     }
@@ -270,6 +296,17 @@ function fecha_salida($value): string
 
 function fecha_corta($value): string
 {
-    $t = $value ? strtotime((string) $value) : false;
+    $t = is_int($value) ? $value : ($value ? strtotime((string) $value) : false);
     return $t === false ? '' : date('d/m H:i', $t);
+}
+
+/** Iniciales para el avatar. */
+function iniciales(string $name): string
+{
+    $parts = preg_split('/\s+/u', trim($name)) ?: [];
+    $out = '';
+    foreach (array_slice($parts, 0, 2) as $part) {
+        $out .= mb_strtoupper(mb_substr($part, 0, 1));
+    }
+    return $out !== '' ? $out : '?';
 }

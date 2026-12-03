@@ -4,12 +4,18 @@ if (!isset($events, $p)) {
     http_response_code(404);
     exit;
 }
+$eventTones = [
+    'user.registered' => 'azul', 'profile.created' => 'azul', 'profile.updated' => 'gris', 'user.deleted' => 'gris',
+    'ride.created' => 'verde', 'ride.deactivated' => 'gris', 'request.created' => 'rosa', 'request.rejected' => 'gris',
+    'match.created' => 'morado', 'match.completed' => 'morado', 'review.created' => 'ambar', 'report.created' => 'rojo',
+];
 if (!$events): ?>
-  <p class="vacio">Sin eventos. Revisa ADMIN_WEBHOOK_URL y el secreto en el backend.</p>
+  <?= vacio('Sin eventos todavía. Revisa ADMIN_WEBHOOK_URL y el secreto en el backend.') ?>
 <?php else: ?>
-  <table><thead><tr><th>Recibido</th><th>Evento</th><th>Detalle</th></tr></thead><tbody>
+  <div class="tabla"><table data-buscable class="eventos"><thead><tr><th>Evento</th><th>Detalle</th><th>Cuándo</th></tr></thead><tbody>
   <?php foreach ($events as $ev): $d = json_decode((string) $ev['payload'], true) ?: []; ?>
-    <tr><td><?= e(fecha_corta($ev['received_at'])) ?></td><td><?= e(EVENT_LABELS[$ev['event']] ?? $ev['event']) ?></td>
-    <td><?= e($p->describe((string) $ev['event'], $d)) ?></td></tr>
-  <?php endforeach; ?></tbody></table>
+    <tr><td><span class="chip <?= e($eventTones[$ev['event']] ?? 'gris') ?>"><?= e(EVENT_LABELS[$ev['event']] ?? $ev['event']) ?></span></td>
+    <td><?= e($p->describe((string) $ev['event'], $d)) ?></td>
+    <td class="nowrap suave"><?= e(fecha_corta($ev['received_at'])) ?></td></tr>
+  <?php endforeach; ?></tbody></table></div>
 <?php endif;

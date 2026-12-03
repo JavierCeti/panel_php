@@ -7,7 +7,7 @@
   if (!box || !source || !window.L) return;
 
   var rides = JSON.parse(source.textContent);
-  var colors = { ACTIVO: '#2e7d32', LLENO: '#e65100', PASADO: '#7a7f99', CANCELADO: '#c62828' };
+  var colors = { ACTIVO: '#4f46e5', LLENO: '#d97706', PASADO: '#94a3b8', CANCELADO: '#dc2626' };
   var labels = { ACTIVO: 'Activo', LLENO: 'Lleno', PASADO: 'Ya salió', CANCELADO: 'Cancelado' };
 
   var map = L.map(box, { scrollWheelZoom: false });
@@ -34,7 +34,7 @@
   // Una ruta a la vez: el servidor público de OSRM limita las peticiones.
   var queue = Promise.resolve();
   rides.forEach(function (ride) {
-    var color = colors[ride.state] || '#3f51b5';
+    var color = colors[ride.state] || '#4f46e5';
     var line = L.polyline([ride.from, ride.to], { color: color, weight: 4, opacity: 0.8, dashArray: '6 8' })
       .bindPopup(popup(ride)).addTo(map);
     L.circleMarker(ride.from, { radius: 6, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 })
