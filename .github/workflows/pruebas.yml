@@ -1,0 +1,20 @@
+name: Pruebas
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, mysql]
+        php: ["7.4", "8.3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pruebas de punta a punta (PHP ${{ matrix.php }}, ${{ matrix.db }})
+        env:
+          PANEL_DB: ${{ matrix.db }}
+          PHP_VERSION: ${{ matrix.php }}
+        run: python3 tests/test_integracion.py
