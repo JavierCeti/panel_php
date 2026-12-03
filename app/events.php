@@ -122,6 +122,15 @@ function project_event(PDO $pdo, string $event, array $d, string $at): void
     };
 
     switch ($event) {
+        case 'panel.reset':
+            // Viene firmado del backend tras limpiar los datos de prueba:
+            // vacía el estado y la bitácora (queda solo este evento).
+            foreach (['users', 'rides', 'requests', 'matches', 'reviews', 'reports'] as $table) {
+                $pdo->exec("DELETE FROM $table");
+            }
+            $pdo->prepare('DELETE FROM events WHERE event <> ?')->execute(['panel.reset']);
+            break;
+
         case 'user.registered':
         case 'sync.user':
             upsert($pdo, 'users', 'user_id', known([

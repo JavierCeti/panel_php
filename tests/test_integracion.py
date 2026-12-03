@@ -273,6 +273,14 @@ class PanelTests(unittest.TestCase):
         self.send("sync.ride", {"id": "sr1", "driver_id": "s1", "is_active": False, "available_seats": 2})
         self.assertEqual(len(self.query("SELECT * FROM rides WHERE ride_id='sr1'")), 1)
 
+    def test_9_reset_empties_panel(self):
+        self.send("ride.created", {"id": "antes-reset", "driver_id": "u1", "origin_name": "X", "destination_name": "Y"})
+        status, _ = self.send("panel.reset", {})
+        self.assertEqual(status, 201)
+        for table in ("users", "rides", "requests", "matches", "reviews", "reports"):
+            self.assertEqual(self.query(f"SELECT * FROM {table}"), [], table)
+        self.assertEqual([r["event"] for r in self.query("SELECT event FROM events")], ["panel.reset"])
+
     def test_4_duplicate_delivery_is_stored_once(self):
         status1, body = self.send("ride.created", {"id": "r2", "origin_name": "CUCS"}, delivery_id="dup-1")
         status2, _, _ = self.post(body)

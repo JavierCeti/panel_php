@@ -280,7 +280,7 @@ const EVENT_LABELS = [
     'user.deleted' => 'Cuenta eliminada', 'ride.created' => 'Viaje publicado', 'ride.deactivated' => 'Viaje cancelado',
     'request.created' => 'Solicitud', 'request.rejected' => 'Solicitud rechazada',
     'match.created' => 'Match', 'match.completed' => 'Viaje completado',
-    'review.created' => 'Reseña', 'report.created' => 'Reporte',
+    'review.created' => 'Reseña', 'report.created' => 'Reporte', 'panel.reset' => 'Datos de prueba reiniciados',
 ];
 
 const REQUEST_LABELS = ['PENDING' => 'Pendiente', 'ACCEPTED' => 'Aceptada', 'REJECTED' => 'Rechazada'];
