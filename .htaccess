@@ -1,0 +1,18 @@
+Options -Indexes
+AddType application/vnd.android.package-archive .apk
+
+RewriteEngine On
+
+# Hostinger clona este repo dentro de public_html: nada interno debe servirse.
+# .git y archivos ocultos (excepto .well-known, que usa el certificado SSL)
+RewriteCond %{REQUEST_URI} !^/\.well-known/
+RewriteRule (^|/)\. - [R=404,L]
+# Código interno, pruebas y archivos de desarrollo
+RewriteRule ^(app|tests)(/|$) - [R=404,L]
+RewriteRule \.(md|py|sql|sqlite|log|bak|lock|yml|yaml)$ - [R=404,L]
+RewriteRule (^|/)Dockerfile$ - [R=404,L]
+
+# Forzar HTTPS (Hostinger entrega el certificado SSL)
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]

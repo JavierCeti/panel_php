@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // Receptor de eventos del backend de CURides (firmados con HMAC-SHA256).
-require dirname(__DIR__) . '/app/bootstrap.php';
+require __DIR__ . '/app/bootstrap.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');

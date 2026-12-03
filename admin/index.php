@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__, 2) . '/app/bootstrap.php';
-require dirname(__DIR__, 2) . '/app/auth.php';
+require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/app/auth.php';
 require_admin();
 header('X-Frame-Options: DENY');
 header('Cache-Control: no-store');

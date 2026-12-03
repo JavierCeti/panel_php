@@ -1,71 +1,100 @@
-# Panel de administración de CURides (PHP)
+# Panel de administración de CURides
 
-PHP puro, sin framework ni Composer. Funciona en hosting compartido de
-Hostinger con **PHP 7.4 o superior** (probado en 7.4 y 8.3) y **MySQL/MariaDB**
-(probado en MariaDB 10.11). Solo usa extensiones que Hostinger trae activas:
-PDO MySQL, sesiones y hash.
+Panel en **PHP puro** (sin framework ni Composer) para Hostinger:
 
-Incluye:
-- `public_html/index.php`: página pública para descargar el APK.
-- `public_html/webhook.php`: recibe los eventos firmados del backend.
-- `public_html/admin/`: panel con acceso por contraseña (viajes, matches,
-  reportes, reseñas y actividad reciente; se actualiza cada minuto).
+- `index.php`: página pública para descargar el APK.
+- `webhook.php`: recibe los eventos firmados del backend de CURides.
+- `admin/`: panel con contraseña (viajes, matches, reportes, reseñas y
+  actividad reciente; se actualiza cada minuto).
 
-## Instalar en Hostinger
+Requisitos: **PHP 7.4 o superior** y **MySQL/MariaDB**. Probado en PHP 7.4 y
+8.3, con MariaDB 10.11, y con Apache aplicando el `.htaccess`.
+
+## Publicar en Hostinger con Git
+
+La raíz de este repositorio es la raíz del sitio: Hostinger lo clona dentro de
+`public_html`. El `.htaccess` bloquea `.git`, `app/`, `tests/` y este README.
 
 1. **Base de datos.** hPanel → Bases de datos → MySQL: crea una base y un
-   usuario. Las tablas se crean solas en la primera petición.
-2. **Archivos.** Con el Administrador de archivos o FTP, dentro de
-   `domains/TU-DOMINIO/`:
-   - sube el contenido de `public_html/` a `public_html/`;
-   - sube la carpeta `app/` **al lado** de `public_html/`, no dentro. Así sus
-     archivos (incluida la configuración con secretos) no quedan expuestos.
-3. **Configuración.** En `app/`, copia `config.example.php` como `config.php`
-   y llena:
-   - `db`: los datos de la base del paso 1;
-   - `webhook_secret`: un secreto largo (`php -r "echo bin2hex(random_bytes(32));"`);
-   - `admin_password_hash`: `php -r "echo password_hash('tu-contraseña', PASSWORD_DEFAULT);"`.
-     Si no tienes PHP a mano, usa la Terminal de hPanel (planes con SSH).
-4. **APK.** Sube el archivo a `public_html/apk/` y pon su nombre, versión y
-   SHA-256 en `config.php` (`apk`).
-5. **SSL.** hPanel → Seguridad → SSL: actívalo para el dominio. El
-   `.htaccess` redirige todo a HTTPS.
-6. **Backend.** En el `.env` del servidor del backend pon:
+   usuario. Las tablas se crean solas en la primera visita.
+2. **Configuración (fuera de `public_html`).** Con el Administrador de
+   archivos, en `domains/TU-DOMINIO/` (la carpeta que **contiene** a
+   `public_html`) crea `curides-panel-config.php` con el contenido de
+   [`app/config.example.php`](app/config.example.php) y llena:
+   - `db`: los datos del paso 1;
+   - `webhook_secret`: un secreto largo y aleatorio;
+   - `admin_password_hash`: el hash de tu contraseña del panel.
+
+   Para generar los dos últimos sin instalar nada, abre la Terminal de hPanel
+   (planes con SSH) y ejecuta:
+   ```
+   php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+   php -r "echo password_hash('TU-CONTRASEÑA', PASSWORD_DEFAULT), PHP_EOL;"
+   ```
+3. **Git.** hPanel → Avanzado → **GIT**:
+   - Repositorio: `https://github.com/JavierCeti/panel_php.git`
+   - Rama: `main`
+   - Directorio: vacío (= `public_html`). Debe estar vacío la primera vez:
+     borra el `default.php` que crea Hostinger.
+
+   Pulsa **Crear** y después **Desplegar**.
+4. **Despliegue automático (opcional).** En esa misma sección activa
+   *Auto Deployment*, copia la URL del webhook que muestra Hostinger y pégala
+   en GitHub → Settings → Webhooks → Add webhook (tipo `application/json`).
+   Cada `git push` a `main` actualizará el sitio.
+5. **SSL.** hPanel → Seguridad → SSL: actívalo. El `.htaccess` redirige todo a
+   HTTPS.
+6. **APK.** Súbelo a `public_html/apk/` con el Administrador de archivos y
+   pon su nombre, versión y SHA-256 en la configuración (`apk`). Git no lo
+   toca: está en `.gitignore`.
+7. **Conectar el backend.** En el `.env` del servidor de CURides:
    ```
    ADMIN_WEBHOOK_URL=https://TU-DOMINIO/webhook.php
-   ADMIN_WEBHOOK_SECRET=el mismo webhook_secret del paso 3
+   ADMIN_WEBHOOK_SECRET=el mismo webhook_secret del paso 2
    ```
-   y reinicia la API. Desde ese momento cada registro, viaje, solicitud,
-   match, reseña y reporte aparece en el panel.
+   y reinicia la API. Desde ese momento la actividad aparece en el panel.
+
+> Si no usas Git, también puedes subir los archivos por FTP a `public_html`.
+> La configuración puede ir en `app/config.php` (protegido por
+> `app/.htaccess`), pero fuera de `public_html` es más seguro.
 
 ## Seguridad
 
 - Cada evento llega firmado con HMAC-SHA256 sobre el cuerpo exacto; sin la
   firma correcta se rechaza (401).
-- Se rechazan eventos con más de 5 minutos de antigüedad y se descartan los
-  duplicados por su `id` (el backend reintenta hasta 3 veces).
-- El panel usa sesión con cookie `HttpOnly`/`Secure`/`SameSite=Strict`,
-  token CSRF en el login y la salida, espera de 1 s tras un intento fallido
-  y escapa todo el texto que viene de usuarios.
+- Se rechazan eventos con más de 5 minutos de antigüedad y los duplicados se
+  descartan por su `id` (el backend reintenta hasta 3 veces).
+- El panel usa sesión con cookie `HttpOnly`/`Secure`/`SameSite=Strict`, token
+  CSRF en el acceso y la salida, espera de 1 s tras un intento fallido, y
+  escapa todo el texto que viene de usuarios.
 - Al eliminar una cuenta en la app, el panel borra su nombre y carrera y solo
-  conserva el identificador para que las cifras cuadren.
+  conserva el identificador.
+- El repositorio es público y no contiene secretos: la configuración real
+  nunca se sube (`.gitignore`).
 
-## Eventos que envía el backend
+## Protocolo del webhook
 
-`user.registered`, `profile.created`, `user.deleted`, `ride.created`,
-`ride.deactivated`, `request.created`, `request.rejected`, `match.created`,
-`match.completed`, `review.created`, `report.created`.
+`POST /webhook.php` con cabecera `X-CURides-Signature: sha256=<hmac>` y cuerpo:
 
-Formato: `{"id": "<uuid>", "event": "...", "occurred_at": <unix>, "data": {...}}`
-con la cabecera `X-CURides-Signature: sha256=<hmac>`.
+```json
+{"id": "<uuid>", "event": "ride.created", "occurred_at": 1764000000, "data": {...}}
+```
+
+Eventos: `user.registered`, `profile.created`, `user.deleted`,
+`ride.created`, `ride.deactivated`, `request.created`, `request.rejected`,
+`match.created`, `match.completed`, `review.created`, `report.created`.
+
+Respuestas: `201` guardado, `200` duplicado, `400` formato o antigüedad,
+`401` firma, `405` método, `413` cuerpo grande, `500` error al guardar.
 
 ## Pruebas
 
-Desde la raíz del repositorio (requiere Docker):
+Requieren Docker y Python 3.10+ (sin dependencias extra):
 
 ```
-DATABASE_URL=sqlite+aiosqlite:// SECRET_KEY=x ADMIN_PASSWORD=x \
-  uv run --project backend python admin-php/tests/test_integracion.py
+python3 tests/test_integracion.py
+PANEL_DB=mysql PHP_VERSION=7.4 python3 tests/test_integracion.py
 ```
 
-Con `PANEL_DB=mysql` usa MariaDB y con `PHP_VERSION=7.4` cambia de versión.
+Cubren el webhook, el panel con login, la página pública, y Apache con el
+`.htaccess` y la configuración fuera de la carpeta pública.

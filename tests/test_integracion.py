@@ -1,46 +1,58 @@
-"""Prueba de punta a punta del sitio PHP con el emisor real del backend.
+"""Pruebas de punta a punta del panel con PHP real en Docker.
 
-Levanta PHP 8.3 en Docker con SQLite y envía eventos con core.webhooks.
-Ejecutar desde la raíz del repositorio:
+- PanelTests: servidor integrado de PHP con SQLite o MariaDB, firmando los
+  eventos igual que el backend de CURides (HMAC-SHA256 sobre el cuerpo).
+- HtaccessTests: Apache con el .htaccess del repo, como en Hostinger, y la
+  configuración fuera de la carpeta pública.
 
-    DATABASE_URL=sqlite+aiosqlite:// SECRET_KEY=x ADMIN_PASSWORD=x \\
-      uv run --project backend python admin-php/tests/test_integracion.py
+Requiere Docker y Python 3.10+, sin dependencias extra:
 
-Variables opcionales:
-    PANEL_DB=mysql      usa MariaDB (como Hostinger) en lugar de SQLite
-    PHP_VERSION=7.4     versión de PHP a probar (por defecto 8.3)
+    python3 tests/test_integracion.py
+    PANEL_DB=mysql PHP_VERSION=7.4 python3 tests/test_integracion.py
 """
 
-import asyncio
+import hashlib
+import hmac
 import http.cookiejar
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "backend"))
-
-from core import webhooks  # noqa: E402
-
+REPO = Path(__file__).resolve().parents[1]
 SECRET = "secreto-integracion"
 PASSWORD = "clave-de-prueba"
-PORT = 18765
 USE_MYSQL = os.environ.get("PANEL_DB") == "mysql"
 PHP_VERSION = os.environ.get("PHP_VERSION", "8.3")
 NET = "curides-panel-test"
 MYSQL = "curides-panel-mariadb"
 MYSQL_PW = "clave-mysql-prueba"
-BASE = f"http://127.0.0.1:{PORT}"
+
+
+# ── Protocolo del webhook (igual que backend/core/webhooks.py) ──────────────
+
+def build_payload(event, data, delivery_id=None, now=None):
+    payload = {
+        "id": delivery_id or str(uuid.uuid4()),
+        "event": event,
+        "occurred_at": int(now if now is not None else time.time()),
+        "data": data,
+    }
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def sign(body):
+    return "sha256=" + hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -48,8 +60,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(opener, path, data=None, headers=None):
-    req = urllib.request.Request(BASE + path, data=data, headers=headers or {})
+def request(base, opener, path, data=None, headers=None):
+    req = urllib.request.Request(base + path, data=data, headers=headers or {})
     try:
         with opener.open(req, timeout=10) as resp:
             return resp.status, dict(resp.headers), resp.read().decode()
@@ -57,15 +69,41 @@ def request(opener, path, data=None, headers=None):
         return err.code, dict(err.headers), err.read().decode()
 
 
-class AdminPhpTests(unittest.TestCase):
+def wait_until_up(url):
+    # Cualquier respuesta HTTP (incluida la redirección a https) indica que ya arrancó.
+    opener = urllib.request.build_opener(_NoRedirect())
+    for _ in range(100):
+        try:
+            opener.open(url, timeout=1)
+            return
+        except urllib.error.HTTPError:
+            return
+        except Exception:
+            time.sleep(0.2)
+    raise RuntimeError(f"No respondió {url}")
+
+
+def config_php(dsn, user, pw):
+    return f"""<?php return [
+  'db' => ['dsn' => '{dsn}', 'user' => {user}, 'password' => {pw}],
+  'webhook_secret' => '{SECRET}',
+  'admin_user' => 'admin',
+  'admin_password_hash' => password_hash('{PASSWORD}', PASSWORD_DEFAULT),
+  'apk' => ['file' => 'no-existe.apk', 'version' => '9.9.9', 'sha256' => ''],
+  'timezone' => 'America/Mexico_City',
+];"""
+
+
+class PanelTests(unittest.TestCase):
+    PORT = 18765
+    BASE = f"http://127.0.0.1:{PORT}"
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cfg = Path(cls.tmp.name)
         cfg.chmod(0o777)
         if USE_MYSQL:
-            dsn = f"mysql:host={MYSQL};dbname=curides;charset=utf8mb4"
-            user, pw = "'curides'", f"'{MYSQL_PW}'"
             subprocess.run(["docker", "network", "create", NET], capture_output=True)
             subprocess.check_call(
                 [
@@ -80,8 +118,8 @@ class AdminPhpTests(unittest.TestCase):
             )
             for _ in range(90):
                 ready = subprocess.run(
-                    ["docker", "exec", MYSQL, "mariadb", "-ucurides",
-                     f"-p{MYSQL_PW}", "-e", "SELECT 1", "curides"],
+                    ["docker", "exec", MYSQL, "mariadb", "-ucurides", f"-p{MYSQL_PW}",
+                     "-e", "SELECT 1", "curides"],
                     capture_output=True,
                 )
                 if ready.returncode == 0:
@@ -89,44 +127,30 @@ class AdminPhpTests(unittest.TestCase):
                 time.sleep(1)
             image = f"curides-php-mysql:{PHP_VERSION}"
             subprocess.check_call(
-                ["docker", "build", "-q", "-t", image, "--build-arg", f"PHP_VERSION={PHP_VERSION}",
-                 str(ROOT / "admin-php" / "tests")],
+                ["docker", "build", "-q", "-t", image, "--build-arg",
+                 f"PHP_VERSION={PHP_VERSION}", str(REPO / "tests")],
                 stdout=subprocess.DEVNULL,
             )
             network = ["--network", NET]
+            config = config_php(f"mysql:host={MYSQL};dbname=curides;charset=utf8mb4",
+                                "'curides'", f"'{MYSQL_PW}'")
         else:
-            dsn, user, pw = "sqlite:/cfg/panel.sqlite", "null", "null"
             image, network = f"php:{PHP_VERSION}-cli", []
-        (cfg / "config.php").write_text(
-            f"""<?php return [
-  'db' => ['dsn' => '{dsn}', 'user' => {user}, 'password' => {pw}],
-  'webhook_secret' => '{SECRET}',
-  'admin_user' => 'admin',
-  'admin_password_hash' => password_hash('{PASSWORD}', PASSWORD_DEFAULT),
-  'apk' => ['file' => 'no-existe.apk', 'version' => '9.9.9', 'sha256' => ''],
-  'timezone' => 'America/Mexico_City',
-];"""
-        )
+            config = config_php("sqlite:/cfg/panel.sqlite", "null", "null")
+        (cfg / "config.php").write_text(config)
         cls.db_path = cfg / "panel.sqlite"
         cls.container = subprocess.check_output(
             [
                 "docker", "run", "-d", "--rm", *network,
-                "-p", f"127.0.0.1:{PORT}:8000",
-                "-v", f"{ROOT / 'admin-php'}:/srv:ro",
+                "-p", f"127.0.0.1:{cls.PORT}:8000",
+                "-v", f"{REPO}:/srv:ro",
                 "-v", f"{cfg}:/cfg",
                 "-e", "CURIDES_CONFIG=/cfg/config.php",
-                image,
-                "php", "-S", "0.0.0.0:8000", "-t", "/srv/public_html",
+                image, "php", "-S", "0.0.0.0:8000", "-t", "/srv",
             ],
             text=True,
         ).strip()
-        for _ in range(50):
-            try:
-                urllib.request.urlopen(BASE + "/", timeout=1)
-                break
-            except Exception:
-                time.sleep(0.2)
-        cls.url = BASE + "/webhook.php"
+        wait_until_up(cls.BASE + "/")
 
     @classmethod
     def tearDownClass(cls):
@@ -136,10 +160,16 @@ class AdminPhpTests(unittest.TestCase):
             subprocess.run(["docker", "network", "rm", NET], capture_output=True)
         cls.tmp.cleanup()
 
+    def post(self, body, signature=None):
+        return request(
+            self.BASE, urllib.request.build_opener(), "/webhook.php", body,
+            {"Content-Type": "application/json", "X-CURides-Signature": signature or sign(body)},
+        )
+
     def send(self, event, data, now=None, delivery_id=None):
-        body = webhooks.build_payload(event, data, delivery_id, now=now)
-        webhooks.RETRY_DELAYS = (0,)
-        return asyncio.run(webhooks.deliver(self.url, SECRET, event, body)), body
+        body = build_payload(event, data, delivery_id, now)
+        status, _, _ = self.post(body)
+        return status, body
 
     def query(self, sql):
         if USE_MYSQL:
@@ -169,7 +199,7 @@ class AdminPhpTests(unittest.TestCase):
             return [dict(r) for r in con.execute(sql)]
         except sqlite3.OperationalError as err:
             if "no such table" in str(err):
-                return []  # la base aún no se creó: nada se guardó
+                return []
             raise
         finally:
             con.close()
@@ -177,22 +207,15 @@ class AdminPhpTests(unittest.TestCase):
     # ── Webhook ─────────────────────────────────────────────
 
     def test_1_rejects_get_and_bad_signature(self):
-        opener = urllib.request.build_opener()
-        status, _, _ = request(opener, "/webhook.php")
+        status, _, _ = request(self.BASE, urllib.request.build_opener(), "/webhook.php")
         self.assertEqual(status, 405)
-        body = webhooks.build_payload("ride.created", {"id": "x"})
-        status, _, text = request(
-            opener,
-            "/webhook.php",
-            body,
-            {"X-CURides-Signature": "sha256=" + "0" * 64, "Content-Type": "application/json"},
-        )
+        status, _, text = self.post(build_payload("ride.created", {"id": "x"}), "sha256=" + "0" * 64)
         self.assertEqual(status, 401)
         self.assertIn("firma", text)
 
     def test_2_rejects_old_events(self):
-        ok, _ = self.send("ride.created", {"id": "viejo"}, now=time.time() - 3600)
-        self.assertFalse(ok)
+        status, _ = self.send("ride.created", {"id": "viejo"}, now=time.time() - 3600)
+        self.assertEqual(status, 400)
         self.assertEqual(self.query("SELECT * FROM rides WHERE ride_id='viejo'"), [])
 
     def test_3_full_flow_updates_panel_tables(self):
@@ -207,8 +230,8 @@ class AdminPhpTests(unittest.TestCase):
             ("match.completed", {"match_id": "m1"}),
             ("review.created", {"review_id": "v1", "match_id": "m1", "score": 4}),
         ]:
-            ok, _ = self.send(event, data)
-            self.assertTrue(ok, event)
+            status, _ = self.send(event, data)
+            self.assertEqual(status, 201, event)
 
         ride = self.query("SELECT * FROM rides WHERE ride_id='r1'")[0]
         self.assertEqual((ride["status"], ride["requests"], ride["matches"], ride["available_seats"]), ("LLENO", 1, 1, 0))
@@ -217,9 +240,9 @@ class AdminPhpTests(unittest.TestCase):
         self.assertEqual(self.query("SELECT category FROM reports")[0]["category"], "CONDUCTA")
 
     def test_4_duplicate_delivery_is_stored_once(self):
-        ok1, body = self.send("ride.created", {"id": "r2", "origin_name": "CUCS"}, delivery_id="dup-1")
-        ok2 = asyncio.run(webhooks.deliver(self.url, SECRET, "ride.created", body))
-        self.assertTrue(ok1 and ok2)
+        status1, body = self.send("ride.created", {"id": "r2", "origin_name": "CUCS"}, delivery_id="dup-1")
+        status2, _, _ = self.post(body)
+        self.assertEqual((status1, status2), (201, 200))
         self.assertEqual(len(self.query("SELECT * FROM events WHERE delivery_id='dup-1'")), 1)
 
     def test_5_user_deleted_erases_name(self):
@@ -233,7 +256,7 @@ class AdminPhpTests(unittest.TestCase):
     # ── Páginas ─────────────────────────────────────────────
 
     def test_6_public_page_without_apk(self):
-        status, _, html = request(urllib.request.build_opener(), "/")
+        status, _, html = request(self.BASE, urllib.request.build_opener(), "/")
         self.assertEqual(status, 200)
         self.assertIn("La descarga estará disponible pronto", html)
 
@@ -241,35 +264,114 @@ class AdminPhpTests(unittest.TestCase):
         jar = http.cookiejar.CookieJar()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
 
-        status, headers, _ = request(opener, "/admin/index.php")
+        status, headers, _ = request(self.BASE, opener, "/admin/index.php")
         self.assertEqual((status, headers.get("Location")), (302, "login.php"))
 
-        status, _, html = request(opener, "/admin/login.php")
+        _, _, html = request(self.BASE, opener, "/admin/login.php")
         csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', html).group(1)
-
         bad = urllib.parse.urlencode({"csrf": csrf, "user": "admin", "password": "mal"}).encode()
-        status, _, html = request(opener, "/admin/login.php", bad)
+        _, _, html = request(self.BASE, opener, "/admin/login.php", bad)
         self.assertIn("incorrectos", html)
 
-        status, _, html = request(opener, "/admin/login.php")
+        _, _, html = request(self.BASE, opener, "/admin/login.php")
         csrf = re.search(r'name="csrf" value="([0-9a-f]+)"', html).group(1)
         good = urllib.parse.urlencode({"csrf": csrf, "user": "admin", "password": PASSWORD}).encode()
-        status, headers, _ = request(opener, "/admin/login.php", good)
+        status, headers, _ = request(self.BASE, opener, "/admin/login.php", good)
         self.assertEqual((status, headers.get("Location")), (302, "index.php"))
 
-        status, _, html = request(opener, "/admin/index.php")
+        status, _, html = request(self.BASE, opener, "/admin/index.php")
         self.assertEqual(status, 200)
         self.assertIn("Viajes activos", html)
         self.assertIn("CUCEI", html)
-        self.assertIn("Llegó tarde &lt;b&gt;", html)  # escapado, sin HTML inyectado
+        self.assertIn("Llegó tarde &lt;b&gt;", html)
         self.assertNotIn("Llegó tarde <b>", html)
 
     def test_8_login_without_csrf_is_rejected(self):
-        opener = urllib.request.build_opener(_NoRedirect())
         data = urllib.parse.urlencode({"user": "admin", "password": PASSWORD}).encode()
-        status, _, html = request(opener, "/admin/login.php", data)
+        status, _, html = request(self.BASE, urllib.request.build_opener(_NoRedirect()), "/admin/login.php", data)
         self.assertEqual(status, 200)
         self.assertIn("expiró", html)
+
+
+class HtaccessTests(unittest.TestCase):
+    """Apache + .htaccess, con el repo como public_html (como lo clona Hostinger)."""
+
+    PORT = 18766
+    BASE = f"http://127.0.0.1:{PORT}"
+    HTTPS = {"X-Forwarded-Proto": "https"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        tmp = Path(cls.tmp.name)
+        tmp.chmod(0o777)
+        # La configuración va FUERA de la carpeta pública, como en Hostinger.
+        (tmp / "curides-panel-config.php").write_text(config_php("sqlite:/data/panel.sqlite", "null", "null"))
+        (tmp / "data").mkdir()
+        (tmp / "data").chmod(0o777)
+        # Copia del repo (con .git) como public_html, más un archivo de validación SSL.
+        site = tmp / "public_html"
+        shutil.copytree(REPO, site, symlinks=True)
+        (site / ".well-known" / "acme-challenge").mkdir(parents=True)
+        (site / ".well-known" / "acme-challenge" / "token").write_text("ok-ssl")
+        cls.container = subprocess.check_output(
+            [
+                "docker", "run", "-d", "--rm",
+                "-p", f"127.0.0.1:{cls.PORT}:80",
+                "-v", f"{site}:/var/www/html:ro",
+                "-v", f"{tmp / 'curides-panel-config.php'}:/var/www/curides-panel-config.php:ro",
+                "-v", f"{tmp / 'data'}:/data",
+                f"php:{PHP_VERSION}-apache",
+                "sh", "-c", "a2enmod rewrite >/dev/null && apache2-foreground",
+            ],
+            text=True,
+        ).strip()
+        wait_until_up(cls.BASE + "/")
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run(["docker", "rm", "-f", cls.container], capture_output=True)
+        cls.tmp.cleanup()
+
+    def get(self, path, headers=None):
+        return request(self.BASE, urllib.request.build_opener(_NoRedirect()), path, headers=headers or self.HTTPS)
+
+    def test_internal_files_are_not_served(self):
+        for path in [
+            "/.git/config", "/.git/HEAD", "/.gitignore", "/.htaccess",
+            "/app/config.example.php", "/app/bootstrap.php", "/app/",
+            "/tests/test_integracion.py", "/tests/Dockerfile", "/README.md",
+        ]:
+            status, _, body = self.get(path)
+            # 404 por nuestras reglas o 403 por las de Apache: en ambos casos no se sirve.
+            self.assertIn(status, (403, 404), path)
+            self.assertNotIn("<?php", body, path)
+
+    def test_ssl_validation_path_is_allowed(self):
+        status, _, body = self.get("/.well-known/acme-challenge/token")
+        self.assertEqual((status, body), (200, "ok-ssl"))
+
+    def test_public_pages_work_with_config_outside_public_folder(self):
+        status, _, html = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn("CURides", html)
+        status, headers, _ = self.get("/admin/index.php")
+        self.assertEqual((status, headers.get("Location")), (302, "login.php"))
+        body = build_payload("ride.created", {"id": "apache-1", "origin_name": "CUCEI"})
+        status, _, _ = request(
+            self.BASE, urllib.request.build_opener(), "/webhook.php", body,
+            {**self.HTTPS, "Content-Type": "application/json", "X-CURides-Signature": sign(body)},
+        )
+        self.assertEqual(status, 201)
+
+    def test_plain_http_redirects_to_https(self):
+        status, headers, _ = self.get("/admin/login.php", headers={"Host": "panel.ejemplo.com"})
+        self.assertEqual(status, 301)
+        self.assertEqual(headers.get("Location"), "https://panel.ejemplo.com/admin/login.php")
+
+    def test_directory_listing_is_disabled(self):
+        status, _, _ = self.get("/apk/")
+        self.assertIn(status, (403, 404))
 
 
 if __name__ == "__main__":

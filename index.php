@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__) . '/app/bootstrap.php';
+require __DIR__ . '/app/bootstrap.php';
 $apk = config()['apk'] ?? [];
 $file = basename((string) ($apk['file'] ?? ''));
 $available = $file !== '' && is_file(__DIR__ . '/apk/' . $file);

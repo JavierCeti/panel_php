@@ -1,11 +1,25 @@
 <?php
 declare(strict_types=1);
 
-// Configuración: app/config.php, o la ruta de CURIDES_CONFIG (para pruebas).
-$configPath = getenv('CURIDES_CONFIG') ?: __DIR__ . '/config.php';
-if (!is_file($configPath)) {
+// Configuración, en este orden:
+// 1. la ruta en CURIDES_CONFIG (pruebas);
+// 2. curides-panel-config.php FUERA de public_html (recomendado en Hostinger:
+//    domains/TU-DOMINIO/curides-panel-config.php), así ningún secreto queda
+//    dentro de la carpeta pública;
+// 3. app/config.php (protegido por app/.htaccess).
+$configPath = getenv('CURIDES_CONFIG') ?: null;
+if ($configPath === null) {
+    foreach ([dirname(__DIR__, 2) . '/curides-panel-config.php', __DIR__ . '/config.php'] as $candidate) {
+        if (is_file($candidate)) {
+            $configPath = $candidate;
+            break;
+        }
+    }
+}
+if ($configPath === null || !is_file($configPath)) {
     http_response_code(500);
-    exit('Falta app/config.php (copia config.example.php).');
+    exit('Falta la configuración: copia app/config.example.php como '
+        . 'curides-panel-config.php junto a public_html.');
 }
 $config = require $configPath;
 date_default_timezone_set($config['timezone'] ?? 'America/Mexico_City');

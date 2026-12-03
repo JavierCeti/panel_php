@@ -1,0 +1,7 @@
+# Secretos y datos: nunca al repositorio
+app/config.php
+curides-panel-config.php
+*.sqlite
+
+# El APK se sube a mano a apk/ (pesa ~57 MB)
+apk/*.apk

@@ -1,6 +1,7 @@
 <?php
-// Copia este archivo como config.php (en esta misma carpeta app/, fuera de
-// public_html) y llena los valores. config.php nunca se sube al repositorio.
+// Copia este archivo como curides-panel-config.php en la carpeta que contiene
+// a public_html (en Hostinger: domains/TU-DOMINIO/) y llena los valores.
+// Así los secretos quedan fuera de la carpeta pública. Nunca se sube a git.
 return [
     // Hostinger: hPanel → Bases de datos → MySQL. Usa utf8mb4.
     'db' => [
