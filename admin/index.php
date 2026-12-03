@@ -136,7 +136,7 @@ $withMap = in_array($view, ['resumen', 'viajes'], true);
     <section class="tarjeta sin-relleno">
       <div class="tabla-cab"><h2><?= count($rows) ?> viajes</h2><?= buscador('Buscar ruta o conductor') ?></div>
       <?php if (!$rows): ?><?= vacio('No hay viajes en este filtro.') ?><?php else: ?>
-      <div class="tabla"><table data-buscable><thead><tr><th>Ruta</th><th>Conductor</th><th>Salida</th><th>Lugares</th><th>Solicitudes</th><th>Pasajeros</th><th>Estado</th></tr></thead><tbody>
+      <div class="tabla"><table data-buscable><thead><tr><th>Ruta</th><th>Conductor</th><th>Salida</th><th>Lugares</th><th>Solicitudes</th><th>Pasajeros</th><th>Estado</th><th></th></tr></thead><tbody>
       <?php foreach ($rows as $r): $st = $p->rideStats($r['ride_id']); $driver = $p->users[$r['driver_id']] ?? null; ?>
         <tr><td class="ruta"><?= e($r['origin_name']) ?> <span class="flecha">→</span> <?= e($r['destination_name']) ?></td>
         <td><?= persona($p->name($r['driver_id']), $driver['major'] ?? null) ?></td>
@@ -144,7 +144,8 @@ $withMap = in_array($view, ['resumen', 'viajes'], true);
         <td><?= e((string) $r['available_seats']) ?></td>
         <td><?= $st['requests'] ?><?= $st['pending'] ? ' <span class="chip ambar">' . $st['pending'] . ($st['pending'] === 1 ? ' pendiente' : ' pendientes') . '</span>' : '' ?></td>
         <td><?= $st['passengers'] ? avatares($st['passengers']) : '<span class="suave">—</span>' ?></td>
-        <td><?= estado($r['estado']) ?></td></tr>
+        <td><?= estado($r['estado']) ?></td>
+        <td><?php if ($r['origin_lat'] !== null && $r['destination_lat'] !== null): ?><button type="button" class="btn secundario chico" data-ver-viaje="<?= e($r['ride_id']) ?>"><?= icon('map') ?>Ver</button><?php endif; ?></td></tr>
       <?php endforeach; ?></tbody></table></div><?php endif; ?>
     </section>
 

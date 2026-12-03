@@ -22,6 +22,7 @@ function icon(string $name): string
         'search' => '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
         'refresh' => '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
         'arrow' => '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+        'map' => '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
     ];
     return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
         . ($paths[$name] ?? '') . '</svg>';
@@ -91,9 +92,9 @@ function vacio(string $text): string
     return '<div class="vacio">' . icon('inbox') . '<p>' . e($text) . '</p></div>';
 }
 
-function buscador(string $placeholder): string
+function buscador(string $placeholder, string $attr = 'data-buscar'): string
 {
-    return '<label class="buscador">' . icon('search') . '<input type="search" placeholder="' . e($placeholder) . '" data-buscar aria-label="' . e($placeholder) . '"></label>';
+    return '<label class="buscador">' . icon('search') . '<input type="search" placeholder="' . e($placeholder) . '" ' . $attr . ' aria-label="' . e($placeholder) . '"></label>';
 }
 
 function filtros(string $view, array $options, string $current, callable $count): string
@@ -113,7 +114,11 @@ function map_block(PanelData $p, array $rides, string $empty): void
         echo vacio($empty);
         return;
     }
-    echo '<div id="mapa" class="mapa" role="img" aria-label="Mapa de rutas"></div>';
+    // Lista de viajes a la izquierda y mapa a la derecha; la arma panel-mapa.js.
+    echo '<div class="explorador"><div class="explorador-lista">' . buscador('Buscar viaje', 'data-buscar-viaje')
+        . '<ul id="mapa-lista" class="viajes-lista" aria-label="Viajes del mapa"></ul></div>'
+        . '<div class="explorador-mapa"><div id="mapa" class="mapa" role="region" aria-label="Mapa de rutas"></div>'
+        . '<div id="mapa-detalle" class="detalle" hidden></div></div></div>';
     echo '<script type="application/json" id="mapa-datos">'
         . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
         . '</script>';

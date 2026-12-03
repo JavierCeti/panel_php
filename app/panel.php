@@ -212,7 +212,10 @@ final class PanelData
             if ($r['origin_lat'] === null || $r['destination_lat'] === null) {
                 continue;
             }
+            $st = $this->rideStats($r['ride_id']);
+            $driver = $this->users[$r['driver_id']] ?? null;
             $out[] = [
+                'id' => (string) $r['ride_id'],
                 'from' => [(float) $r['origin_lat'], (float) $r['origin_lon']],
                 'to' => [(float) $r['destination_lat'], (float) $r['destination_lon']],
                 'origin' => (string) $r['origin_name'],
@@ -221,6 +224,11 @@ final class PanelData
                 'when' => fecha_salida($r['salida']),
                 'seats' => (int) $r['available_seats'],
                 'state' => $r['estado'],
+                'major' => $driver['major'] ?? null,
+                'repeats' => ($r['recurring'] ?? 'NONE') !== 'NONE',
+                'requests' => $st['requests'],
+                'pending' => $st['pending'],
+                'passengers' => $st['passengers'],
             ];
         }
         return $out;
