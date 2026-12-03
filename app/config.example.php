@@ -20,8 +20,8 @@ return [
 
     // APK publicado en public_html/apk/
     'apk' => [
-        'file' => 'CURides-piloto-1.2.0.apk',
-        'version' => '1.2.0',
+        'file' => 'CURides-piloto-1.3.0.apk',
+        'version' => '1.3.0',
         'sha256' => '',
     ],
 
